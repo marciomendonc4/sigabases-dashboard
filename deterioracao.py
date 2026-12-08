@@ -10,7 +10,7 @@ st.set_page_config(
 )
 
 st.title("Comparativo de Demanda — 2025 × 2026")
-st.caption("Período: 01/01 a 24/08")
+st.caption("Período: 01/01 a 30/11")
 
 
 @st.cache_data
@@ -82,7 +82,7 @@ def carregar_dados():
     ]
 
     df = df[
-        df["MES"].between(1, 8)
+        df["MES"].between(1, 11)
     ]
 
     df = df.dropna(
