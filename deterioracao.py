@@ -1,35 +1,3 @@
-import pandas as pd
-import plotly.express as px
-import streamlit as st
-
-
-st.set_page_config(
-    page_title="Comparativo de Demanda",
-    page_icon="📊",
-    layout="wide",
-)
-
-st.title("Comparativo de Demanda — 2025 × 2026")
-st.caption("Período: 01/01 a 30/11")
-
-
-@st.cache_data
-def carregar_dados():
-    df = pd.read_excel("deterioracao_demanda.xlsx")
-
-    df.columns = (
-        df.columns
-        .str.strip()
-        .str.upper()
-    )
-
-    colunas_numericas = [
-        "ANO",
-        "MES",
-        "QTD",
-        "PRODUCAO",
-        "QTD_DIAS",
-    ]
 
     for coluna in colunas_numericas:
         df[coluna] = pd.to_numeric(
@@ -93,3 +61,131 @@ def carregar_dados():
     df["MES"] = df["MES"].astype(int)
 
     return df
+
+
+def aplicar_filtro(df, coluna, titulo):
+    opcoes = sorted(
+        df[coluna]
+        .dropna()
+        .unique()
+        .tolist()
+    )
+
+    selecionados = st.sidebar.multiselect(
+        titulo,
+        options=opcoes,
+        placeholder="Todos",
+    )
+
+    if selecionados:
+        return df[df[coluna].isin(selecionados)]
+
+    return df
+
+
+def formatar_numero(valor, casas=0):
+    formato = f"{{:,.{casas}f}}"
+
+    return (
+        formato.format(valor)
+        .replace(",", "X")
+        .replace(".", ",")
+        .replace("X", ".")
+    )
+
+
+def formatar_variacao(valor):
+    if valor is None or pd.isna(valor):
+        return None
+
+    return f"{valor:+.1f}%".replace(".", ",")
+
+
+def calcular_variacao(valor_2025, valor_2026):
+    if valor_2025 == 0:
+        return None
+
+    return (
+        (valor_2026 / valor_2025) - 1
+    ) * 100
+
+
+def obter_valor_ano(df, ano, coluna):
+    resultado = df.loc[
+        df["ANO"] == ano,
+        coluna,
+    ]
+
+    if resultado.empty:
+        return 0
+
+    return resultado.iloc[0]
+
+
+def calcular_resumo_mensal(df):
+    execucao = (
+        df.groupby(
+            ["ANO", "MES"],
+            as_index=False,
+        )
+        .agg(
+            EXECUCAO=("QTD", "sum"),
+            PRODUCAO=("PRODUCAO", "sum"),
+            EQUIPES_ATIVAS=("EQUIPE", "nunique"),
+        )
+    )
+
+    dias = (
+        df[
+            [
+                "ANO",
+                "MES",
+                "EQUIPE",
+                "QTD_DIAS",
+            ]
+        ]
+        .drop_duplicates(
+            subset=[
+                "ANO",
+                "MES",
+                "EQUIPE",
+            ]
+        )
+        .groupby(
+            ["ANO", "MES"],
+            as_index=False,
+        )
+        .agg(
+            TOTAL_DIAS=("QTD_DIAS", "sum")
+        )
+    )
+
+    resumo = execucao.merge(
+        dias,
+        on=["ANO", "MES"],
+        how="left",
+    )
+
+    resumo["MEDIA_QTD_DIARIA"] = (
+        resumo["EXECUCAO"]
+        .div(
+            resumo["TOTAL_DIAS"].replace(0, pd.NA)
+        )
+    )
+
+    resumo["MEDIA_PRODUCAO_DIARIA"] = (
+        resumo["PRODUCAO"]
+        .div(
+            resumo["TOTAL_DIAS"].replace(0, pd.NA)
+        )
+    )
+
+    resumo = resumo.sort_values(
+        ["ANO", "MES"]
+    )
+
+    resumo["EXECUCAO_ACUMULADA"] = (
+        resumo
+        .groupby("ANO")["EXECUCAO"]
+        .cumsum()
+    )
