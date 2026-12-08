@@ -766,6 +766,9 @@ fig_execucao.update_xaxes(
         "Jun",
         "Jul",
         "Ago",
+        "Set",
+        "Out",
+        "Nov"
     ],
 )
 
@@ -814,6 +817,9 @@ fig_acumulado.update_xaxes(
         "Jun",
         "Jul",
         "Ago",
+        "Set",
+        "Out",
+        "Nov"
     ],
 )
 
