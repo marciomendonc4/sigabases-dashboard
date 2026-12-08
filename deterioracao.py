@@ -4,7 +4,7 @@ import streamlit as st
 
 
 st.set_page_config(
-    page_title="Comparativo de Demanda",
+    page_title="Demanda",
     page_icon="📊",
     layout="wide",
 )
