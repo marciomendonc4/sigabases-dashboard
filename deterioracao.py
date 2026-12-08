@@ -756,7 +756,7 @@ fig_execucao.update_traces(
 
 fig_execucao.update_xaxes(
     tickmode="array",
-    tickvals=list(range(1, 9)),
+    tickvals=list(range(1, 12)),
     ticktext=[
         "Jan",
         "Fev",
@@ -807,7 +807,7 @@ fig_acumulado = px.line(
 
 fig_acumulado.update_xaxes(
     tickmode="array",
-    tickvals=list(range(1, 9)),
+    tickvals=list(range(1, 12)),
     ticktext=[
         "Jan",
         "Fev",
