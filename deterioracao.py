@@ -903,6 +903,7 @@ st.dataframe(
     tabela_tipo_os,
     use_container_width=True,
     hide_index=True,
+    height=35 * (len(tabela_tipo_os) + 1) + 3,
     column_config={
         "TIPO_OS": st.column_config.TextColumn(
             "Tipo de OS",
