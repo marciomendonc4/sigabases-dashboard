@@ -1,191 +1,192 @@
 
-    for coluna in colunas_numericas:
-        df[coluna] = pd.to_numeric(
-            df[coluna],
-            errors="coerce",
+    qtd_2026 = (
+        total_2026["MEDIA_QTD_DIARIA"].iloc[0]
+        if not total_2026.empty
+        else 0
+    )
+
+    valor_2026 = (
+        total_2026["MEDIA_PRODUCAO_DIARIA"].iloc[0]
+        if not total_2026.empty
+        else 0
+    )
+
+    ticket_2025 = (
+        total_2025["PRODUCAO"].iloc[0]
+        / total_2025["EXECUCAO"].iloc[0]
+        if (
+            not total_2025.empty
+            and total_2025["EXECUCAO"].iloc[0] != 0
         )
+        else 0
+    )
 
-    df["QTD"] = df["QTD"].fillna(0)
-    df["PRODUCAO"] = df["PRODUCAO"].fillna(0)
-    df["QTD_DIAS"] = df["QTD_DIAS"].fillna(0)
-
-    colunas_texto = [
-        "REGIONAL",
-        "EQUIPE",
-        "SIGLA",
-        "BASE",
-        "TIPO_EQUIPE",
-        "SEGMENTO",
-        "TIPO_OS",
-        "GRUPO_OS",
-        "PROD_IMPROD",
-    ]
-
-    for coluna in colunas_texto:
-        df[coluna] = (
-            df[coluna]
-            .fillna("NÃO INFORMADO")
-            .astype(str)
-            .str.strip()
-            .str.upper()
+    ticket_2026 = (
+        total_2026["PRODUCAO"].iloc[0]
+        / total_2026["EXECUCAO"].iloc[0]
+        if (
+            not total_2026.empty
+            and total_2026["EXECUCAO"].iloc[0] != 0
         )
-
-    regionais = {
-    30: "SUL PI",
-    28: "METROP. PI",
-    29: "NORTE PI",
-    }
-
-    df["REGIONAL"] = (
-        pd.to_numeric(
-            df["REGIONAL"],
-            errors="coerce",
-        )
-        .map(regionais)
-        .fillna("NÃO INFORMADO")
+        else 0
     )
 
-    df = df[
-        df["ANO"].isin([2025, 2026])
-    ]
-
-    df = df[
-        df["MES"].between(1, 11)
-    ]
-
-    df = df.dropna(
-        subset=["ANO", "MES", "EQUIPE"]
+    linha_total = pd.DataFrame(
+        {
+            "TIPO_OS": ["TOTAL"],
+            "QTDE_MEDIA_2025": [qtd_2025],
+            "VALOR_MEDIO_2025": [valor_2025],
+            "TICKET_MEDIO_2025": [ticket_2025],
+            "QTDE_MEDIA_2026": [qtd_2026],
+            "VALOR_MEDIO_2026": [valor_2026],
+            "TICKET_MEDIO_2026": [ticket_2026],
+            "VAR_QTDE": [
+                calcular_variacao(
+                    qtd_2025,
+                    qtd_2026,
+                )
+            ],
+            "VAR_VALOR": [
+                calcular_variacao(
+                    valor_2025,
+                    valor_2026,
+                )
+            ],
+            "VAR_TICKET": [
+                calcular_variacao(
+                    ticket_2025,
+                    ticket_2026,
+                )
+            ],
+        }
     )
 
-    df["ANO"] = df["ANO"].astype(int)
-    df["MES"] = df["MES"].astype(int)
-
-    return df
-
-
-def aplicar_filtro(df, coluna, titulo):
-    opcoes = sorted(
-        df[coluna]
-        .dropna()
-        .unique()
-        .tolist()
-    )
-
-    selecionados = st.sidebar.multiselect(
-        titulo,
-        options=opcoes,
-        placeholder="Todos",
-    )
-
-    if selecionados:
-        return df[df[coluna].isin(selecionados)]
-
-    return df
-
-
-def formatar_numero(valor, casas=0):
-    formato = f"{{:,.{casas}f}}"
-
-    return (
-        formato.format(valor)
-        .replace(",", "X")
-        .replace(".", ",")
-        .replace("X", ".")
-    )
-
-
-def formatar_variacao(valor):
-    if valor is None or pd.isna(valor):
-        return None
-
-    return f"{valor:+.1f}%".replace(".", ",")
-
-
-def calcular_variacao(valor_2025, valor_2026):
-    if valor_2025 == 0:
-        return None
-
-    return (
-        (valor_2026 / valor_2025) - 1
-    ) * 100
-
-
-def obter_valor_ano(df, ano, coluna):
-    resultado = df.loc[
-        df["ANO"] == ano,
-        coluna,
-    ]
-
-    if resultado.empty:
-        return 0
-
-    return resultado.iloc[0]
-
-
-def calcular_resumo_mensal(df):
-    execucao = (
-        df.groupby(
-            ["ANO", "MES"],
-            as_index=False,
-        )
-        .agg(
-            EXECUCAO=("QTD", "sum"),
-            PRODUCAO=("PRODUCAO", "sum"),
-            EQUIPES_ATIVAS=("EQUIPE", "nunique"),
-        )
-    )
-
-    dias = (
-        df[
-            [
-                "ANO",
-                "MES",
-                "EQUIPE",
-                "QTD_DIAS",
-            ]
+    tabela = tabela[
+        [
+            "TIPO_OS",
+            "QTDE_MEDIA_2025",
+            "VALOR_MEDIO_2025",
+            "TICKET_MEDIO_2025",
+            "QTDE_MEDIA_2026",
+            "VALOR_MEDIO_2026",
+            "TICKET_MEDIO_2026",
+            "VAR_QTDE",
+            "VAR_VALOR",
+            "VAR_TICKET",
         ]
-        .drop_duplicates(
-            subset=[
-                "ANO",
-                "MES",
-                "EQUIPE",
-            ]
-        )
-        .groupby(
-            ["ANO", "MES"],
-            as_index=False,
-        )
-        .agg(
-            TOTAL_DIAS=("QTD_DIAS", "sum")
-        )
+    ]
+
+    tabela = tabela.sort_values(
+        "TIPO_OS"
     )
 
-    resumo = execucao.merge(
-        dias,
-        on=["ANO", "MES"],
-        how="left",
+    tabela = pd.concat(
+        [tabela, linha_total],
+        ignore_index=True,
     )
 
-    resumo["MEDIA_QTD_DIARIA"] = (
-        resumo["EXECUCAO"]
-        .div(
-            resumo["TOTAL_DIAS"].replace(0, pd.NA)
-        )
-    )
+    return tabela
 
-    resumo["MEDIA_PRODUCAO_DIARIA"] = (
-        resumo["PRODUCAO"]
-        .div(
-            resumo["TOTAL_DIAS"].replace(0, pd.NA)
-        )
-    )
 
-    resumo = resumo.sort_values(
-        ["ANO", "MES"]
-    )
+df_original = carregar_dados()
 
-    resumo["EXECUCAO_ACUMULADA"] = (
-        resumo
-        .groupby("ANO")["EXECUCAO"]
-        .cumsum()
+st.sidebar.header("Filtros")
+
+df_filtrado = df_original.copy()
+
+df_filtrado = aplicar_filtro(
+    df_filtrado,
+    "REGIONAL",
+    "Regional",
+)
+
+meses = {
+    1: "Jan",
+    2: "Fev",
+    3: "Mar",
+    4: "Abr",
+    5: "Mai",
+    6: "Jun",
+    7: "Jul",
+    8: "Ago",
+    9: "Set",
+    10: "Out",
+    11: "Nov",
+    12: "Dez",
+}
+
+meses_disponiveis = sorted(
+    df_filtrado["MES"]
+    .dropna()
+    .astype(int)
+    .unique()
+    .tolist()
+)
+
+meses_selecionados = st.sidebar.multiselect(
+    "Mês",
+    options=meses_disponiveis,
+    format_func=lambda mes: meses[mes],
+    placeholder="Todos",
+)
+
+if meses_selecionados:
+    df_filtrado = df_filtrado[
+        df_filtrado["MES"].isin(meses_selecionados)
+    ]
+
+df_filtrado = aplicar_filtro(
+    df_filtrado,
+    "BASE",
+    "Base",
+)
+
+df_filtrado = aplicar_filtro(
+    df_filtrado,
+    "SIGLA",
+    "Sigla",
+)
+
+df_filtrado = aplicar_filtro(
+    df_filtrado,
+    "TIPO_EQUIPE",
+    "Tipo de equipe",
+)
+
+df_filtrado = aplicar_filtro(
+    df_filtrado,
+    "SEGMENTO",
+    "Segmento",
+)
+
+df_filtrado = aplicar_filtro(
+    df_filtrado,
+    "EQUIPE",
+    "Equipe",
+)
+
+df_filtrado = aplicar_filtro(
+    df_filtrado,
+    "GRUPO_OS",
+    "Grupo OS",
+)
+
+df_filtrado = aplicar_filtro(
+    df_filtrado,
+    "TIPO_OS",
+    "Tipo OS",
+)
+
+df_filtrado = aplicar_filtro(
+    df_filtrado,
+    "PROD_IMPROD",
+    "Produtivo / Improdutivo",
+)
+
+if df_filtrado.empty:
+    st.warning(
+        "Nenhum registro encontrado para os filtros selecionados."
     )
+    st.stop()
+
+resumo_mensal = calcular_resumo_mensal(
