@@ -174,7 +174,9 @@ st.dataframe(full.round(2),hide_index=True,use_container_width=True)
 st.subheader("Dados da exportação")
 st.caption("TMA, TMD e desvios nesta tabela são os valores originais por linha. Os quadros acima usam os totais recalculados.")
 st.dataframe(filtered.sort_values(["ANO","MES","REGIONAL"],ascending=[False,False,True]),hide_index=True,use_container_width=True)
-st.download_button("Baixar dados filtrados (CSV)",filtered.to_csv(index=False).encode("utf-8-sig"),
-                   file_name="tempos_medios_filtrados.csv",mime="text/csv")
-st.download_button("Baixar comparação anual (CSV)",full.to_csv(index=False).encode("utf-8-sig"),
-                   file_name="tempos_medios_anuais.csv",mime="text/csv"
+st.download_button(
+    "Baixar comparação anual (CSV)",
+    data=full.to_csv(index=False).encode("utf-8-sig"),
+    file_name="tempos_medios_anuais.csv",
+    mime="text/csv",
+)
