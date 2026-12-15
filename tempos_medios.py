@@ -148,6 +148,30 @@ def regional_bubbles(regional):
     return fig
 
 
+def regional_normal_curves(frame, metric, deviation, count_column):
+    stats = grouped(frame, "REGIONAL")
+    valid = stats[stats[metric].notna() & stats[deviation].gt(0) & stats[count_column].gt(1)]
+    fig = go.Figure()
+    if valid.empty:
+        return fig, stats
+    upper = float((valid[metric] + 4*valid[deviation]).max())
+    x = np.linspace(0, max(upper, 1), 1200)
+    colors = px.colors.qualitative.Safe
+    for index, (_, row) in enumerate(valid.iterrows()):
+        mean, std = float(row[metric]), float(row[deviation])
+        density = np.exp(-0.5*((x-mean)/std)**2)/(std*np.sqrt(2*np.pi))
+        color = colors[index % len(colors)]
+        fig.add_trace(go.Scatter(
+            x=x,y=density,mode="lines",name=str(row["REGIONAL"]),
+            line=dict(color=color,width=3),
+            hovertemplate=(str(row["REGIONAL"])+"<br>Tempo: %{x:.2f}<br>Densidade teórica: %{y:.5f}"
+                           +f"<br>Média: {mean:.2f}<br>Desvio: {std:.2f}<br>N: {int(row[count_column]):,}<extra></extra>")))
+        fig.add_vline(x=mean,line_color=color,line_dash="dot",opacity=0.45)
+    fig.update_layout(xaxis_title=metric,yaxis_title="Densidade normal teórica",
+                      legend_title="Regional",height=480,hovermode="closest")
+    return fig, stats
+
+
 st.set_page_config(page_title="Tempos médios OFS",page_icon="⏱",layout="wide")
 st.title("Tempos médios · OFS")
 DEFAULT = Path(__file__).resolve().parent / "TEMPOS_MEDIOS.xlsx"
@@ -296,6 +320,28 @@ if months:
              "As tabelas respeitam os filtros e usam os mesmos meses do gráfico.")
 else:
     st.info("O gráfico regional e as tabelas comparativas exigem meses comuns entre os anos selecionados.")
+
+if months:
+    st.markdown("**Curvas sobrepostas por regional**")
+    st.write("Uma curva por regional selecionada, reunindo os anos filtrados nos mesmos meses. "
+             "São aproximações normais calculadas pelas médias e desvios amostrais agregados, não distribuições observadas. "
+             "As áreas representam proporções teóricas, não o volume de atividades. As linhas pontilhadas marcam as médias.")
+    for metric, deviation, count_column, title in [
+        ("TME", "Desvio TME", "N TME", "TME · execução"),
+        ("Deslocamento médio", "Desvio Deslocamento médio", "N Deslocamento médio", "TMD · deslocamento")
+    ]:
+        st.markdown(f"**{title}**")
+        curve, stats = regional_normal_curves(comparable,metric,deviation,count_column)
+        if curve.data:
+            st.plotly_chart(curve,use_container_width=True)
+        else:
+            st.info("Não há desvios válidos e positivos para desenhar as curvas.")
+        st.dataframe(stats[["REGIONAL",metric,deviation,count_column]].round(2),
+                     hide_index=True,use_container_width=True)
+    st.write("Mais à direita = maior tempo médio; mais larga = maior dispersão. "
+             "Sobreposição não prova igualdade entre regionais. Durações podem ser assimétricas, por isso a normal "
+             "pode representar mal a distribuição real. A parte negativa da aproximação não é exibida; "
+             "a curva não é renormalizada. Regionais com desvio zero, ausente ou N menor que 2 ficam apenas na tabela.")
 
 full=grouped(filtered,"ANO")
 coverage=filtered.groupby("ANO").MES.agg(lambda x:", ".join(f"{v:02d}" for v in sorted(x.unique()))).rename("Meses disponíveis")
