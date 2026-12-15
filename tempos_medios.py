@@ -6,16 +6,17 @@ import streamlit as st
 import numpy as np
 import pandas as pd
 
-DIMENSIONS = ["TIPO_OS", "GRUPO_OS", "REGIONAL", "CIDADE", "ATIVIDADE"]
-REQUIRED = ["ANO", "MES", "REGIONAL", "TIPO_OS", "GRUPO_OS", "QTD",
+DIMENSIONS = ["TIPO_OS", "TIPO_EQUIPE", "GRUPO_OS", "REGIONAL", "CIDADE", "ATIVIDADE"]
+REQUIRED = ["ANO", "MES", "REGIONAL", "TIPO_OS", "TIPO_EQUIPE", "GRUPO_OS", "QTD",
             "QTD_DURACAO", "QTD_DESLOCAMENTO", "TOTAL_DURACAO", "TOTAL_DESLOCAMENTO",
-            "SOMA_QUADRADOS_DURACAO", "SOMA_QUADRADOS_DESLOCAMENTO", "PRODUCAO"]
+            "SOMA_QUADRADOS_DURACAO", "SOMA_QUADRADOS_DESLOCAMENTO"]
 NUMERIC = [c for c in REQUIRED if c not in DIMENSIONS]
 
 
 def prepare(raw):
     df = raw.copy()
     df.columns = df.columns.astype(str).str.strip().str.upper()
+    df = df.drop(columns=[c for c in df.columns if "PRODU" in c or "FINANC" in c or "RECEITA" in c or "FATUR" in c], errors="ignore")
     missing = sorted(set(REQUIRED) - set(df.columns))
     if missing:
         raise ValueError("Colunas ausentes: " + ", ".join(missing))
@@ -34,6 +35,8 @@ def prepare(raw):
     for col in ["QTD","QTD_DURACAO","QTD_DESLOCAMENTO"]:
         if df[col].isna().any() or (df[col]<0).any():
             raise ValueError(f"Contagem ausente ou negativa: {col}")
+    region_names = {"18": "LESTE MA", "25": "NORTE MA", "31": "NOROESTE MA", "6": "SUL MA"}
+    df["REGIONAL"] = df["REGIONAL"].replace(region_names)
     return df
 
 
@@ -57,9 +60,8 @@ def time_stats(frame, count_col, total_col, squares_col):
 def summarize(frame):
     tma, sd_a, n_a = time_stats(frame,"QTD_DURACAO","TOTAL_DURACAO","SOMA_QUADRADOS_DURACAO")
     tmd, sd_d, n_d = time_stats(frame,"QTD_DESLOCAMENTO","TOTAL_DESLOCAMENTO","SOMA_QUADRADOS_DESLOCAMENTO")
-    return {"Quantidade": frame["QTD"].sum(), "TMA": tma, "TMD": tmd,
-            "Desvio TMA": sd_a, "Desvio TMD": sd_d, "N TMA": n_a, "N TMD": n_d,
-            "Produção": frame["PRODUCAO"].sum(min_count=1)}
+    return {"Quantidade": frame["QTD"].sum(), "TME": tma, "Deslocamento médio": tmd,
+            "Desvio TME": sd_a, "Desvio Deslocamento médio": sd_d, "N TME": n_a, "N Deslocamento médio": n_d}
 
 
 def grouped(frame, columns):
@@ -77,9 +79,37 @@ def common_months(frame):
     return sorted(set.intersection(*sets)) if sets else []
 
 
+def compare_years(frame, first, last):
+    pair = frame[frame.ANO.isin([first,last])]
+    months = common_months(pair) if set(pair.ANO.unique()) == {first,last} else []
+    if not months:
+        return None
+    pair = pair[pair.MES.isin(months)]
+    before = summarize(pair[pair.ANO == first])
+    after = summarize(pair[pair.ANO == last])
+    types = grouped(pair,["ANO","TIPO_OS"])
+    old = types[types.ANO == first].set_index("TIPO_OS")
+    new = types[types.ANO == last].set_index("TIPO_OS")
+    common = old.index.intersection(new.index)
+    changes = pd.DataFrame({
+        f"TME {first}": old.loc[common,"TME"], f"TME {last}": new.loc[common,"TME"],
+        f"N {first}": old.loc[common,"N TME"], f"N {last}": new.loc[common,"N TME"]
+    }).dropna()
+    changes = changes[(changes[f"N {first}"] > 0) & (changes[f"N {last}"] > 0)]
+    changes["Variação absoluta"] = changes[f"TME {last}"] - changes[f"TME {first}"]
+    changes["Variação (%)"] = changes["Variação absoluta"].div(changes[f"TME {first}"].replace(0,np.nan))*100
+    fixed_before = fixed_after = float("nan")
+    if not changes.empty:
+        weights = changes[f"N {first}"] / changes[f"N {first}"].sum()
+        fixed_before = (weights*changes[f"TME {first}"]).sum()
+        fixed_after = (weights*changes[f"TME {last}"]).sum()
+    return {"months":months,"before":before,"after":after,
+            "types":changes.sort_values("Variação absoluta",ascending=False),
+            "fixed_before":fixed_before,"fixed_after":fixed_after}
+
+
 st.set_page_config(page_title="Tempos médios OFS",page_icon="⏱",layout="wide")
 st.title("Tempos médios · OFS")
-st.caption("Execução e deslocamento • Excel local • sem conexão com banco de dados")
 DEFAULT = Path(__file__).resolve().parent / "TEMPOS_MEDIOS.xlsx"
 SOURCE = Path(os.environ.get("TEMPOS_MEDIOS_FILE", str(DEFAULT)))
 if not SOURCE.is_file():
@@ -98,7 +128,7 @@ except Exception as exc:
 
 st.sidebar.header("Filtros")
 filtered=base.copy()
-for title,col in [("Tipo OS","TIPO_OS"),("Grupo OS","GRUPO_OS"),("Regional","REGIONAL"),("Ano","ANO")]:
+for title,col in [("Regional","REGIONAL"),("Tipo OS","TIPO_OS"),("Tipo de equipe","TIPO_EQUIPE"),("Grupo OS","GRUPO_OS"),("Ano","ANO")]:
     options=sorted(base[col].dropna().unique().tolist())
     chosen=st.sidebar.multiselect(title,options,default=options,key=col)
     filtered=filtered[filtered[col].isin(chosen)]
@@ -106,9 +136,6 @@ if filtered.empty:
     st.info("Nenhum registro para os filtros selecionados.")
     st.stop()
 
-st.caption(f"Fonte: {SOURCE.name} • primeira aba • {len(filtered):,} linhas agregadas selecionadas")
-st.caption("TMA e TMD usam a unidade de tempo da exportação. "
-           "As médias são recalculadas pelos totais e contagens, nunca pela média simples das linhas.")
 missing_times=((filtered.QTD_DURACAO.gt(0)&filtered.TOTAL_DURACAO.isna())|
                (filtered.QTD_DESLOCAMENTO.gt(0)&filtered.TOTAL_DESLOCAMENTO.isna())).sum()
 if missing_times:
@@ -116,64 +143,108 @@ if missing_times:
 metrics=summarize(filtered)
 def number(value,decimals=2):
     return "—" if pd.isna(value) else f"{value:,.{decimals}f}".replace(",","_").replace(".",",").replace("_",".")
-cols=st.columns(4)
+cols=st.columns(3)
 for cell,title,value,decimals in [(cols[0],"Quantidade de atividades",metrics["Quantidade"],0),
-                                (cols[1],"TMA ponderado",metrics["TMA"],2),
-                                (cols[2],"TMD ponderado",metrics["TMD"],2),
-                                (cols[3],"Produção total",metrics["Produção"],2)]:
+                                (cols[1],"TME (execução)",metrics["TME"],2),
+                                (cols[2],"Deslocamento médio",metrics["Deslocamento médio"],2)]:
     cell.metric(title,number(value,decimals))
-st.caption("Quantidade = soma de QTD da exportação; não é uma contagem independente de OS/AID distintos.")
+
+st.markdown("**O tempo de execução aumentou?**")
+comparison_years=sorted(filtered.ANO.unique())
+if len(comparison_years)<2:
+    st.info("Selecione pelo menos dois anos para gerar o resumo comparativo.")
+for first,last in zip(comparison_years,comparison_years[1:]):
+    comparison=compare_years(filtered,first,last)
+    if comparison is None:
+        st.write(f"{first} → {last}: sem meses em comum para comparação.")
+        continue
+    before,after=comparison["before"],comparison["after"]
+    old,new=before["TME"],after["TME"]
+    if pd.isna(old) or pd.isna(new):
+        st.write(f"{first} → {last}: duração insuficiente para comparação.")
+        continue
+    change=new-old
+    relative=change/old*100 if old else float("nan")
+    direction="aumentou" if change>0 else "diminuiu" if change<0 else "permaneceu igual"
+    period=", ".join(f"{m:02d}" for m in comparison["months"])
+    st.write(f"**{first} → {last}:** o TME {direction}, de **{number(old)}** para **{number(new)}** "
+             f"(diferença: **{number(change)}**; **{number(relative)}%**). "
+             f"Meses comparados: {period}. Observações válidas: {number(before['N TME'],0)} e {number(after['N TME'],0)}.")
+    changes=comparison["types"]
+    if not changes.empty:
+        largest=changes[changes["Variação absoluta"]>0]
+        if not largest.empty:
+            name=largest.index[0];r=largest.iloc[0]
+            st.write(f"A maior alta absoluta entre os tipos presentes nos dois anos foi **{name}**: "
+                     f"**+{number(r['Variação absoluta'])}** (**{number(r['Variação (%)'])}%**). "
+                     f"Esse tipo possui {number(r[f'N {first}'],0)} e {number(r[f'N {last}'],0)} observações válidas.")
+        else:
+            st.write("Nenhum tipo comparável apresentou aumento do TME.")
+        fixed_old,fixed_new=comparison["fixed_before"],comparison["fixed_after"]
+        cover_old=changes[f"N {first}"].sum()/before["N TME"]*100 if before["N TME"] else 0
+        cover_new=changes[f"N {last}"].sum()/after["N TME"]*100 if after["N TME"] else 0
+        st.write(f"Mantendo a distribuição de tipos OS de {first}, nos tipos comparáveis, "
+                 f"o TME passa de **{number(fixed_old)}** para **{number(fixed_new)}** "
+                 f"(**{number((fixed_new/fixed_old-1)*100 if fixed_old else float('nan'))}%**). "
+                 f"Os tipos comparáveis cobrem {number(cover_old)}% e {number(cover_new)}% das observações. "
+                 "Isso ajuda a separar a mudança de duração dentro dos tipos da mudança na mistura de serviços.")
+        table=changes.reset_index()
+        st.dataframe(table.round(2),hide_index=True,use_container_width=True)
+        biggest=table.reindex(table["Variação absoluta"].abs().sort_values(ascending=False).index).head(12)
+        fig=px.bar(biggest.sort_values("Variação absoluta"),x="Variação absoluta",y="TIPO_OS",
+                   orientation="h",color="Variação absoluta",color_continuous_scale="RdBu_r",
+                   color_continuous_midpoint=0,title=f"Mudança do TME por tipo OS · {first} → {last}",
+                   hover_data=[f"TME {first}",f"TME {last}",f"N {first}",f"N {last}","Variação (%)"])
+        st.plotly_chart(fig,use_container_width=True)
+st.write("As diferenças são descritivas, na unidade de tempo da base. Não constituem teste de significância estatística "
+         "nem demonstram que as etapas de segurança causaram a mudança. Equipes, cidades, complexidade dos serviços "
+         "e o instante registrado como início também podem mudar entre anos. Um aumento a partir de 2025 é compatível "
+         "com a hipótese das novas etapas apenas se essas etapas estiverem incluídas no intervalo de duração registrado.")
 
 months=common_months(filtered)
 years=sorted(filtered.ANO.unique())
-st.subheader("Comparação anual · mesmos meses")
 if months:
     comparable=filtered[filtered.MES.isin(months)]
     annual=grouped(comparable,"ANO")
-    st.caption("Meses presentes em todos os anos selecionados: "+", ".join(f"{m:02d}" for m in months)+
-               ". Meses em comum não garantem a mesma cobertura de cidades ou atividades.")
-    for metric in ["TMA","TMD"]:
+    for metric in ["TME","Deslocamento médio"]:
         lookup=annual.set_index("ANO")[metric]
         annual[f"Δ {metric} vs ano anterior (%)"]=[
             ((lookup[y]/lookup[y-1]-1)*100 if y-1 in lookup.index and pd.notna(lookup[y-1])
              and lookup[y-1]!=0 else float("nan")) for y in annual.ANO]
-    chart=annual.melt(id_vars="ANO",value_vars=["TMA","TMD"],var_name="Indicador",value_name="Tempo")
+    chart=annual.melt(id_vars="ANO",value_vars=["TME","Deslocamento médio"],var_name="Indicador",value_name="Tempo")
     chart["Ano"]=chart.ANO.astype(str)
     fig=px.bar(chart,x="Ano",y="Tempo",color="Indicador",barmode="group",text_auto=".2f",
-               color_discrete_map={"TMA":"#185FA5","TMD":"#D97706"})
+               color_discrete_map={"TME":"#185FA5","Deslocamento médio":"#D97706"})
     st.plotly_chart(fig,use_container_width=True)
     st.dataframe(annual.round(2),hide_index=True,use_container_width=True)
 else:
     st.info("Não há meses em comum entre os anos selecionados.")
 
-st.subheader("Evolução mensal")
 monthly=grouped(filtered,["ANO","MES"])
 monthly["Ano"]=monthly.ANO.astype(str)
 left,right=st.columns(2)
-for cell,metric in [(left,"TMA"),(right,"TMD")]:
+for cell,metric in [(left,"TME"),(right,"Deslocamento médio")]:
     fig=px.line(monthly,x="MES",y=metric,color="Ano",markers=True,title=metric)
     fig.update_xaxes(tickmode="array",tickvals=list(range(1,13)),
                      ticktext=["Jan","Fev","Mar","Abr","Mai","Jun","Jul","Ago","Set","Out","Nov","Dez"])
     with cell:st.plotly_chart(fig,use_container_width=True)
 
-st.subheader("Resumo por regional e ano")
 regional=grouped(filtered,["ANO","REGIONAL"])
 st.dataframe(regional.round(2),hide_index=True,use_container_width=True)
-fig=px.scatter(regional,x="TMA",y="TMD",size="Quantidade",color=regional.ANO.astype(str),
+fig=px.scatter(regional,x="TME",y="Deslocamento médio",size="Quantidade",color=regional.ANO.astype(str),
                hover_name="REGIONAL",hover_data=["Quantidade","ANO"],size_max=55,
-               labels={"color":"Ano"},title="Execução × deslocamento · tamanho representa a quantidade")
+               labels={"color":"Ano"})
 st.plotly_chart(fig,use_container_width=True)
 
-st.subheader("Totais anuais · toda a cobertura disponível")
 full=grouped(filtered,"ANO")
 coverage=filtered.groupby("ANO").MES.agg(lambda x:", ".join(f"{v:02d}" for v in sorted(x.unique()))).rename("Meses disponíveis")
 full=full.merge(coverage,on="ANO")
-st.caption("Este quadro inclui todos os meses disponíveis. Para comparar tempos entre anos, use o quadro de mesmos meses acima.")
 st.dataframe(full.round(2),hide_index=True,use_container_width=True)
 
-st.subheader("Dados da exportação")
-st.caption("TMA, TMD e desvios nesta tabela são os valores originais por linha. Os quadros acima usam os totais recalculados.")
-st.dataframe(filtered.sort_values(["ANO","MES","REGIONAL"],ascending=[False,False,True]),hide_index=True,use_container_width=True)
+detail = filtered.sort_values(["ANO","MES","REGIONAL"],ascending=[False,False,True]).rename(
+    columns={"TMA": "TME", "TMD": "Deslocamento médio",
+             "DESVIO_DURACAO": "Desvio TME", "DESVIO_DESLOCAMENTO": "Desvio deslocamento"})
+st.dataframe(detail,hide_index=True,use_container_width=True)
 st.download_button(
     "Baixar comparação anual (CSV)",
     data=full.to_csv(index=False).encode("utf-8-sig"),
