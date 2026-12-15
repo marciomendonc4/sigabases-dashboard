@@ -2,6 +2,7 @@ from pathlib import Path
 import os
 import pandas as pd
 import plotly.express as px
+import plotly.graph_objects as go
 import streamlit as st
 import numpy as np
 import pandas as pd
@@ -106,6 +107,45 @@ def compare_years(frame, first, last):
     return {"months":months,"before":before,"after":after,
             "types":changes.sort_values("Variação absoluta",ascending=False),
             "fixed_before":fixed_before,"fixed_after":fixed_after}
+
+
+def type_year_table(frame, metric):
+    summary = grouped(frame, ["TIPO_OS", "ANO"])
+    values = summary.pivot(index="TIPO_OS", columns="ANO", values=metric)
+    values = values.reindex(columns=[2024, 2025, 2026])
+    result = values.rename(columns={y: str(y) for y in values.columns}).copy()
+    for first, last in [(2024,2025),(2025,2026),(2024,2026)]:
+        difference = values[last] - values[first]
+        result[f"Δ {last}/{first}"] = difference
+        result[f"Δ {last}/{first} (%)"] = difference.div(values[first].replace(0,np.nan))*100
+    result.columns.name = None
+    return result.reset_index()
+
+
+def regional_bubbles(regional):
+    data = regional.copy().sort_values(["REGIONAL", "ANO"])
+    data["Ano"] = data["ANO"].astype(str)
+    data["Rótulo"] = data["REGIONAL"] + " · " + data["Ano"]
+    bubbles = px.scatter(data, x="TME", y="Deslocamento médio", size="Quantidade",
+                         color="Ano", text="Rótulo", hover_name="REGIONAL",
+                         hover_data=["Quantidade","ANO"], size_max=55,
+                         labels={"Deslocamento médio":"TMD · deslocamento"},
+                         color_discrete_map={"2024":"#73A9CF","2025":"#1674C5","2026":"#D28D8D"})
+    bubbles.update_traces(textposition="top center", textfont_size=11, cliponaxis=False)
+    traces = []
+    # Lines follow chronological years, not the ordering of the coordinates.
+    years = sorted(data.ANO.unique())
+    for name, points in data.groupby("REGIONAL"):
+        points = points.set_index("ANO").reindex(years)
+        traces.append(go.Scatter(x=points["TME"], y=points["Deslocamento médio"],
+                                 mode="lines", line=dict(width=2,color="rgba(150,150,150,0.65)"),
+                                 connectgaps=False, showlegend=False,
+                                 name=name, hoverinfo="skip"))
+    fig = go.Figure(data=traces+list(bubbles.data), layout=bubbles.layout)
+    fig.update_layout(margin=dict(t=70,r=130,b=70,l=70), height=650)
+    fig.update_xaxes(automargin=True)
+    fig.update_yaxes(automargin=True)
+    return fig
 
 
 st.set_page_config(page_title="Tempos médios OFS",page_icon="⏱",layout="wide")
@@ -235,6 +275,27 @@ fig=px.scatter(regional,x="TME",y="Deslocamento médio",size="Quantidade",color=
                hover_name="REGIONAL",hover_data=["Quantidade","ANO"],size_max=55,
                labels={"color":"Ano"})
 st.plotly_chart(fig,use_container_width=True)
+if months:
+    st.markdown("**Regionais: execução × deslocamento, nos mesmos meses**")
+    st.write("Meses usados: " + ", ".join(f"{m:02d}" for m in months) +
+             ". As linhas ligam os anos de cada regional; as cores indicam o ano e as bolhas representam a quantidade.")
+    regional=grouped(comparable,["ANO","REGIONAL"])
+    st.dataframe(regional.round(2),hide_index=True,use_container_width=True)
+    st.plotly_chart(regional_bubbles(regional),use_container_width=True)
+
+    for indicator, metric in [("TME · execução", "TME"),("TMD · deslocamento", "Deslocamento médio")]:
+        st.markdown(f"**{indicator} por tipo OS · 2024, 2025 e 2026**")
+        comparison_table=type_year_table(comparable,metric)
+        st.dataframe(comparison_table.round(2),hide_index=True,use_container_width=True)
+        st.download_button(
+            f"Baixar tabela {indicator.split(' · ')[0]} (CSV)",
+            comparison_table.to_csv(index=False).encode("utf-8-sig"),
+            file_name=f"comparacao_{indicator.split(' · ')[0].lower()}_por_tipo_os.csv",mime="text/csv")
+    st.write("Δ mostra a diferença absoluta na unidade da base. Δ (%) mostra a variação percentual. "
+             "Valores positivos indicam aumento; campos vazios indicam ano sem dados ou base zero para o percentual. "
+             "As tabelas respeitam os filtros e usam os mesmos meses do gráfico.")
+else:
+    st.info("O gráfico regional e as tabelas comparativas exigem meses comuns entre os anos selecionados.")
 
 full=grouped(filtered,"ANO")
 coverage=filtered.groupby("ANO").MES.agg(lambda x:", ".join(f"{v:02d}" for v in sorted(x.unique()))).rename("Meses disponíveis")
