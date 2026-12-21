@@ -799,8 +799,10 @@ df_ups_base = df_filtrado[
 
 df_ups_base["dias_uteis"] = df_ups_base["mes"].map(DIAS_UTEIS_MES)
 
-qtd_meses_periodo = max(df_ups_base["mes"].nunique(), 1)
-
+qtd_meses_periodo = max(
+    df_ups_base[["ano", "mes"]].drop_duplicates().shape[0],
+    1
+)
 ano_ref = df["ano"].max()
 mes_ref = df.loc[df["ano"] == ano_ref, "mes"].max()
 
