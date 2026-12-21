@@ -1136,17 +1136,11 @@ def exibir_atribuicao_execucao():
         return f"{qtd / total_validos:.1%}" if total_validos else "—"
 
     k1, k2, k3, k4 = st.columns(4)
-    k1.metric("Tempo médio de espera", f"{espera_media / 60:.2f} h" if total_validos else "—")
-    k2.metric("Espera <1h", pct(abaixo_1h))
+    k1.metric("Tempo médio de balde", f"{espera_media / 60:.2f} h" if total_validos else "—")
+    k2.metric("Balde <1h", pct(abaixo_1h))
     k3.metric("Atribuídas em dias anteriores", pct(anteriores))
-    k4.metric("Espera >8h", pct(acima_8h))
-    """
-    st.caption(
-        f"Indicadores de espera: {total_validos:,.0f} OS com intervalo válido; "
-        f"{total_historico - total_validos:,.0f} sem atribuição ou inconsistentes."
-        .replace(",", ".")
-    )
-    """
+    k4.metric("Balde >8h", pct(acima_8h))
+    
 
     st.subheader("Distribuição horária de atribuições e execuções")
     if distribuicao.empty:
@@ -1201,12 +1195,9 @@ def exibir_atribuicao_execucao():
             point=True, strokeWidth=3
         )
         st.altair_chart((barras + linha).properties(height=420), use_container_width=True)
-        st.caption(
-            "Totais dos meses e anos selecionados, por hora real de cada evento. "
-            "Atribuições consideram as OS presentes na base de execução, não toda a demanda recebida."
-        )
+        
 
-    st.subheader("Histograma de tempo entre atribuição e execução")
+    st.subheader("Histograma de tempo - atribuição x execução")
     if not total_validos:
         st.info("Não há tempos de espera válidos para a seleção.")
         return
@@ -1236,7 +1227,7 @@ def exibir_atribuicao_execucao():
         ),
         order=alt.Order("ordem_tipo:Q", sort="ascending"),
         tooltip=[
-            alt.Tooltip("faixa_espera:N", title="Tempo de espera"),
+            alt.Tooltip("faixa_espera:N", title="Tempo de balde"),
             alt.Tooltip("tipo_atribuicao:N", title="Tipo de atribuição"),
             alt.Tooltip("qtd:Q", title="Quantidade", format=",.0f"),
             alt.Tooltip("percentual:Q", title="% das OS válidas", format=".1%")
