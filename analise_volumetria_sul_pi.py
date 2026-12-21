@@ -5,14 +5,23 @@ from pathlib import Path
 
 st.set_page_config(page_title="Análise de Volumetria", layout="wide")
 
+relatorio = st.radio(
+    "Relatório",
+    ["Análise de Volumetria", "Análise de Atribuição e Execução"],
+    horizontal=True, key="relatorio_ativo", label_visibility="collapsed"
+)
+
+if relatorio == "Análise de Atribuição e Execução":
+    from histograma import exibir_atribuicao_execucao
+    exibir_atribuicao_execucao()
+    st.stop()
+
 ARQUIVO = "ANALISE_VOLUMETRIA_SUL_PI.xlsx"
 if not Path(ARQUIVO).is_file():
     if Path("ANALISE_VOLUMETRIA_SUL_PI(1).xlsx").is_file():
         ARQUIVO = "ANALISE_VOLUMETRIA_SUL_PI(1).xlsx"
     elif Path("ANALISE_VOLUMETRIA.xlsx").is_file():
         ARQUIVO = "ANALISE_VOLUMETRIA.xlsx"
-
-ARQUIVO_HISTOGRAMA = "HISTOGRAMA_VOLUMETRIA.xlsx"
 
 REGIONAIS = {
     6: "SUL MA",
@@ -45,7 +54,6 @@ DIAS_UTEIS_MES = {
     12: 25
 }
 
-@st.cache_data
 @st.cache_data
 def carregar_dados():
     df = pd.read_excel(ARQUIVO)
@@ -94,35 +102,6 @@ def carregar_dados():
 
     return df
 
-@st.cache_data
-def carregar_histograma():
-    df = pd.read_excel(ARQUIVO_HISTOGRAMA)
-
-    df.columns = (
-        df.columns.str.lower().str.strip().str.replace(" ", "_", regex=False)
-    )
-    obrigatorias = {
-        "tipo_analise", "ano", "mes", "processo", "base", "cidade",
-        "tipo_os", "tipo_atribuicao", "hora", "ordem_faixa",
-        "atribuicoes", "execucoes", "qtd", "total_espera_min"
-    }
-    faltantes = obrigatorias - set(df.columns)
-    if faltantes:
-        raise ValueError("Colunas ausentes: " + ", ".join(sorted(faltantes)))
-
-    for col in ["ano", "mes", "hora", "ordem_faixa", "regional_id"]:
-        if col in df.columns:
-            df[col] = pd.to_numeric(df[col], errors="coerce")
-
-    for col in ["atribuicoes", "execucoes", "qtd", "total_espera_min"]:
-        df[col] = pd.to_numeric(
-            df[col].astype(str).str.replace(",", ".", regex=False), errors="coerce"
-        ).fillna(0)
-
-    for col in ["tipo_analise", "tipo_os", "tipo_atribuicao"]:
-        df[col] = df[col].astype("string").str.strip().str.upper()
-
-    return df
 
 
 df = carregar_dados()
@@ -788,6 +767,18 @@ with st.sidebar:
     st.divider()
     st.header("Parâmetros UPS")
 
+    meses_referencia = sorted(
+        df.loc[df["tipo"] == "BASE VOLUMETRIA", "mes"].dropna().unique(),
+        reverse=True
+    )
+    mes_equipes_sel = st.selectbox(
+        "Mês de referência das equipes",
+        options=meses_referencia,
+        index=0 if meses_referencia else None,
+        format_func=lambda x: MESES.get(int(x), str(x)),
+        key="vol_mes_equipes"
+    )
+
     meta_ups = st.number_input(
         "Meta UPS/equipe/dia",
         min_value=1.0,
@@ -819,7 +810,13 @@ df_ups_base["dias_uteis"] = df_ups_base["mes"].map(DIAS_UTEIS_MES)
 qtd_meses_periodo = max(df_ups_base["mes"].nunique(), 1)
 
 df_equipes_atual = (
-    df_filtrado[df_filtrado["mes"] == 4]
+    df[
+        (df["tipo"] == "BASE VOLUMETRIA")
+        & (df["mes"] == mes_equipes_sel)
+        & (df["regional_id"].isin(regionais_sel))
+        & (df["base"].isin(bases_sel))
+        & (df["cidade"].isin(cidades_sel))
+    ]
     .groupby(["regional_nome", "cidade"], as_index=False)
     .agg(qtd_equipe_atual=("qtd_equipe", "mean"))
 )
@@ -911,7 +908,7 @@ col_ups1.metric(
     f"{media_ups_equipe:.1f}" if pd.notna(media_ups_equipe) else "—"
 )
 if df_equipes_atual.empty:
-    st.caption("A referência de equipes em abril não está disponível para os filtros selecionados.")
+    st.caption("A referência de equipes não está disponível para os filtros selecionados.")
 
 col_ups2.metric(
     "Meta considerada",
@@ -1029,241 +1026,3 @@ if False:
             "pct_tmd_tma": st.column_config.NumberColumn("% TMD/TMA", format="%.1%")
         }
     )
-
-def normalizar_filtro(valores):
-    return (
-        pd.Series(valores, dtype="string")
-        .str.normalize("NFKD")
-        .str.replace(r"[\u0300-\u036f]", "", regex=True)
-        .str.replace(r"\s+", " ", regex=True)
-        .str.strip()
-        .str.upper()
-    )
-
-
-def filtrar_atribuicao(dados, df, regionais_sel, meses_sel, bases_sel, cidades_sel, processos_sel):
-    dados = dados.copy()
-    mapa = df[["regional_id", "base", "cidade"]].drop_duplicates().copy()
-    for col in ["base", "cidade"]:
-        dados[col + "_chave"] = normalizar_filtro(dados[col])
-        mapa[col + "_chave"] = normalizar_filtro(mapa[col])
-
-    bases_cidade = mapa[["cidade_chave", "base_chave"]].dropna().drop_duplicates()
-    bases_unicas = bases_cidade[
-        ~bases_cidade["cidade_chave"].duplicated(keep=False)
-    ].set_index("cidade_chave")["base_chave"]
-    dados["base_chave"] = (
-        dados["cidade_chave"].map(bases_unicas).fillna(dados["base_chave"])
-    )
-
-    dados = dados[
-        dados["mes"].isin(meses_sel)
-        & dados["base_chave"].isin(normalizar_filtro(bases_sel))
-        & dados["cidade_chave"].isin(normalizar_filtro(cidades_sel))
-        & normalizar_filtro(dados["processo"]).isin(normalizar_filtro(processos_sel))
-    ].copy()
-
-    ambiguos = False
-    if "regional_id" in dados.columns:
-        dados = dados[dados["regional_id"].isin(regionais_sel)].copy()
-    else:
-        chaves = ["base_chave", "cidade_chave"]
-        locais = mapa.loc[mapa["regional_id"].isin(regionais_sel), chaves].drop_duplicates()
-        dados = dados.merge(locais, on=chaves, how="inner", validate="many_to_one")
-        if set(regionais_sel) != set(df["regional_id"].dropna().unique()):
-            conflitos = mapa.groupby(chaves)["regional_id"].nunique()
-            ambiguos = not dados.merge(
-                conflitos[conflitos > 1].reset_index()[chaves], on=chaves
-            ).empty
-
-    return dados, ambiguos
-
-
-def exibir_atribuicao_execucao():
-    st.divider()
-    st.subheader("Análise de atribuição e execução")
-
-    try:
-        dados = carregar_histograma()
-    except (FileNotFoundError, ValueError, OSError, ImportError) as erro:
-        st.warning(f"Não foi possível carregar a análise de atribuição: {erro}")
-        return
-
-    total_linhas = len(dados)
-    dados, ambiguos = filtrar_atribuicao(
-        dados, df_geografia, regionais_sel, dados["mes"].dropna().unique(),
-        bases_sel, cidades_sel, processos_sel
-    )
-    if ambiguos:
-        st.warning("Há localidades associadas a mais de uma regional. Inclua regional_id na exportação para filtrar essas localidades com precisão.")
-
-    if dados.empty:
-        st.info(
-            f"Nenhuma das {total_linhas:,} linhas de atribuição corresponde aos filtros atuais. "
-            "Verifique se a planilha de volumetria corresponde às mesmas regionais da exportação de atribuição."
-        )
-        return
-
-    anos_hist = sorted(dados["ano"].dropna().astype(int).unique(), reverse=True)
-    if not anos_hist:
-        st.info("Não há anos válidos na base de atribuição.")
-        return
-
-    col_ano, col_mes = st.columns(2)
-    ano_hist_sel = col_ano.selectbox(
-        "Ano da atribuição/execução", options=anos_hist, index=0, key="atr_exec_ano"
-    )
-    dados = dados[dados["ano"] == ano_hist_sel].copy()
-    meses_hist = sorted(dados["mes"].dropna().astype(int).unique())
-    meses_hist_sel = col_mes.multiselect(
-        "Mês da atribuição/execução", options=meses_hist, default=meses_hist,
-        format_func=lambda x: MESES.get(int(x), str(x)), key="atr_exec_meses"
-    )
-    dados = dados[dados["mes"].isin(meses_hist_sel)].copy()
-    if dados.empty:
-        st.info("Não há dados para o período selecionado.")
-        return
-
-    tipos_os = sorted(dados["tipo_os"].dropna().unique().tolist())
-    ordem_atribuicao = [
-        "MESMO DIA", "D-1", "D-2", "D-3 OU MAIS", "INCONSISTENTE", "SEM ATRIBUIÇÃO"
-    ]
-    tipos_atribuicao = [
-        tipo for tipo in ordem_atribuicao if tipo in dados["tipo_atribuicao"].unique()
-    ]
-
-    col1, col2 = st.columns(2)
-    tipos_os_sel = col1.multiselect(
-        "Tipo OS", tipos_os, default=tipos_os, key="atr_exec_tipo_os"
-    )
-    tipos_atribuicao_sel = col2.multiselect(
-        "Tipo de atribuição", tipos_atribuicao, default=tipos_atribuicao,
-        key="atr_exec_tipo_atribuicao"
-    )
-
-    dados = dados[
-        dados["tipo_os"].isin(tipos_os_sel)
-        & dados["tipo_atribuicao"].isin(tipos_atribuicao_sel)
-    ].copy()
-
-    if dados.empty:
-        st.info("Não há dados para a seleção.")
-        return
-
-    distribuicao = dados[dados["tipo_analise"] == "DISTRIBUICAO"].copy()
-    histograma = dados[dados["tipo_analise"] == "HISTOGRAMA"].copy()
-    validos = histograma[histograma["ordem_faixa"].between(1, 9)].copy()
-
-    total_validos = validos["qtd"].sum()
-    total_historico = histograma["qtd"].sum()
-    espera_media = validos["total_espera_min"].sum() / total_validos if total_validos else 0
-    abaixo_1h = validos.loc[validos["ordem_faixa"] == 1, "qtd"].sum()
-    acima_8h = validos.loc[validos["ordem_faixa"] == 9, "qtd"].sum()
-    anteriores = validos.loc[
-        validos["tipo_atribuicao"].isin(["D-1", "D-2", "D-3 OU MAIS"]), "qtd"
-    ].sum()
-
-    def pct(qtd):
-        return f"{qtd / total_validos:.1%}" if total_validos else "—"
-
-    k1, k2, k3, k4 = st.columns(4)
-    k1.metric("Tempo médio de balde", f"{espera_media / 60:.2f} h" if total_validos else "—")
-    k2.metric("Tempo de balde <1h", pct(abaixo_1h))
-    k3.metric("Atribuídas em dias anteriores", pct(anteriores))
-    k4.metric("Tempo de balde >8h", pct(acima_8h))
-
-
-    st.subheader("Distribuição: atribuições x execuções")
-    if distribuicao.empty:
-        st.info("Não há dados de distribuição horária para a seleção.")
-    else:
-        df_horas = (
-            distribuicao.groupby("hora")[["atribuicoes", "execucoes"]]
-            .sum()
-            .reindex(range(24), fill_value=0)
-            .rename_axis("hora")
-            .reset_index()
-        )
-        df_horas["hora_label"] = df_horas["hora"].map(lambda hora: f"{hora:02d}h")
-        formato = st.radio(
-            "Exibição da distribuição", ["Quantidade", "Percentual"],
-            horizontal=True, key="atr_exec_formato"
-        )
-        col_atr = "atribuicoes"
-        col_exec = "execucoes"
-        titulo_y = "Quantidade de OS"
-        formato_y = ",.0f"
-        if formato == "Percentual":
-            for coluna in [col_atr, col_exec]:
-                total = df_horas[coluna].sum()
-                df_horas[coluna] = df_horas[coluna] / total if total else 0.0
-            titulo_y = "Participação por horário"
-            formato_y = ".1%"
-
-        df_horas_plot = df_horas.melt(
-            id_vars=["hora", "hora_label"],
-            value_vars=[col_atr, col_exec],
-            var_name="indicador", value_name="valor"
-        )
-        df_horas_plot["indicador"] = df_horas_plot["indicador"].map({
-            "atribuicoes": "Atribuições", "execucoes": "Inícios de execução"
-        })
-        graf_base = alt.Chart(df_horas_plot).encode(
-            x=alt.X("hora_label:N", sort=[f"{h:02d}h" for h in range(24)], title="Hora"),
-            y=alt.Y("valor:Q", title=titulo_y, axis=alt.Axis(format=formato_y), scale=alt.Scale(zero=True)),
-            color=alt.Color(
-                "indicador:N", title=None,
-                scale=alt.Scale(domain=["Atribuições", "Inícios de execução"], range=["#6BAED6", "#D62728"])
-            ),
-            tooltip=[
-                alt.Tooltip("hora_label:N", title="Hora"),
-                alt.Tooltip("indicador:N", title="Indicador"),
-                alt.Tooltip("valor:Q", title=titulo_y, format=formato_y)
-            ]
-        )
-        barras = graf_base.transform_filter(alt.datum.indicador == "Atribuições").mark_bar()
-        linha = graf_base.transform_filter(alt.datum.indicador == "Inícios de execução").mark_line(
-            point=True, strokeWidth=3
-        )
-        st.altair_chart((barras + linha).properties(height=420), use_container_width=True)
-        
-    st.subheader("Histograma de tempo: atribuição x execução")
-    if not total_validos:
-        st.info("Não há tempos de espera válidos para a seleção.")
-        return
-
-    ordem_faixas = ["<1h", "1-2h", "2-3h", "3-4h", "4-5h", "5-6h", "6-7h", "7-8h", ">8h"]
-    df_hist_resumo = (
-        validos.groupby(["ordem_faixa", "tipo_atribuicao"], as_index=False)["qtd"]
-        .sum()
-    )
-    df_hist_resumo["faixa_espera"] = df_hist_resumo["ordem_faixa"].map(
-        dict(enumerate(ordem_faixas, start=1))
-    )
-    df_hist_resumo["percentual"] = df_hist_resumo["qtd"] / total_validos
-    df_hist_resumo["ordem_tipo"] = df_hist_resumo["tipo_atribuicao"].map(
-        {tipo: i for i, tipo in enumerate(ordem_atribuicao)}
-    )
-
-    barras_hist = alt.Chart(df_hist_resumo).mark_bar().encode(
-        x=alt.X("faixa_espera:N", sort=ordem_faixas, scale=alt.Scale(domain=ordem_faixas), title="Tempo de balde"),
-        y=alt.Y("qtd:Q", title="Quantidade de OS", stack="zero"),
-        color=alt.Color(
-            "tipo_atribuicao:N", title="Tipo de atribuição",
-            scale=alt.Scale(
-                domain=ordem_atribuicao[:4],
-                range=["#6BAED6", "#F2A541", "#E76F51", "#9467BD"]
-            )
-        ),
-        order=alt.Order("ordem_tipo:Q", sort="ascending"),
-        tooltip=[
-            alt.Tooltip("faixa_espera:N", title="Tempo de balde"),
-            alt.Tooltip("tipo_atribuicao:N", title="Tipo de atribuição"),
-            alt.Tooltip("qtd:Q", title="Quantidade", format=",.0f"),
-            alt.Tooltip("percentual:Q", title="% das OS válidas", format=".1%")
-        ]
-    )
-    st.altair_chart(barras_hist.properties(height=420), use_container_width=True)
-
-
-exibir_atribuicao_execucao()
