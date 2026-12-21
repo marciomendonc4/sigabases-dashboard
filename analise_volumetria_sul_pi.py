@@ -60,6 +60,10 @@ def carregar_dados():
     if "tipo" not in df.columns:
         df["tipo"] = "BASE VOLUMETRIA"
 
+    if "ano" not in df.columns:
+        raise ValueError("A planilha de volumetria precisa da coluna ANO para separar os períodos.")
+    df["ano"] = pd.to_numeric(df["ano"], errors="coerce").astype("Int64")
+
     df["mes"] = df["mes"].astype(int)
     df["mes_label"] = df["mes"].map(MESES)
     df["regional_nome"] = df["regional_id"].map(REGIONAIS).fillna(df["regional"].astype(str))
@@ -151,17 +155,27 @@ for col in colunas_numericas:
 st.title("Análise de Volumetria")
 st.caption("Comparativo entre volumetria contratual esperada e demanda recebida para execução.")
 
+df_geografia = df.copy()
+
 with st.sidebar:
     st.header("Filtros")
 
+    anos_disponiveis = sorted(df["ano"].dropna().astype(int).unique(), reverse=True)
+    if not anos_disponiveis:
+        st.error("Não há anos válidos na planilha de volumetria.")
+        st.stop()
+
+    ano_sel = st.selectbox("Ano", options=anos_disponiveis, index=0, key="ano_global")
+    df = df[df["ano"] == ano_sel].copy()
+
     regionais_sel = st.multiselect(
         "Regional",
-        options=sorted(df["regional_id"].dropna().unique()),
-        default=sorted(df["regional_id"].dropna().unique()),
+        options=sorted(df_geografia["regional_id"].dropna().unique()),
+        default=sorted(df_geografia["regional_id"].dropna().unique()),
         format_func=lambda x: REGIONAIS.get(x, str(x))
     )
 
-    df_filtro_regional = df[df["regional_id"].isin(regionais_sel)]
+    df_filtro_regional = df_geografia[df_geografia["regional_id"].isin(regionais_sel)]
 
     meses_sel = st.multiselect(
         "Mês",
@@ -170,18 +184,14 @@ with st.sidebar:
         format_func=lambda x: MESES.get(int(x), str(x))
     )
 
-    df_filtro_mes = df_filtro_regional[
-    df_filtro_regional["mes"].isin(meses_sel)
-    ]
-
     bases_sel = st.multiselect(
         "Base",
-        options=sorted(df_filtro_mes["base"].dropna().unique()),
-        default=sorted(df_filtro_mes["base"].dropna().unique())
+        options=sorted(df_filtro_regional["base"].dropna().unique()),
+        default=sorted(df_filtro_regional["base"].dropna().unique())
     )
 
-    df_filtro_base = df_filtro_mes[
-        df_filtro_mes["base"].isin(bases_sel)
+    df_filtro_base = df_filtro_regional[
+        df_filtro_regional["base"].isin(bases_sel)
     ]
 
     cidades_sel = st.multiselect(
@@ -207,7 +217,9 @@ with st.sidebar:
     )
 
     df_filtro_processo = df_filtro_cidade[
-        df_filtro_cidade["processo"].isin(processos_sel)
+        (df_filtro_cidade["processo"].isin(processos_sel))
+        & (df_filtro_cidade["ano"] == ano_sel)
+        & (df_filtro_cidade["mes"].isin(meses_sel))
     ]
 
     servicos_sel = st.multiselect(
@@ -893,10 +905,13 @@ nota_geral = classificar_nota_ups(
 
 col_ups1, col_ups2, col_ups3, col_ups4 = st.columns(4)
 
+media_ups_equipe = df_ups_cidade["ups_equipe_dia"].mean()
 col_ups1.metric(
     "UPS médio/equipe/dia",
-    f"{df_ups_cidade['ups_equipe_dia'].mean():.1f}"
+    f"{media_ups_equipe:.1f}" if pd.notna(media_ups_equipe) else "—"
 )
+if df_equipes_atual.empty:
+    st.caption("A referência de equipes em abril não está disponível para os filtros selecionados.")
 
 col_ups2.metric(
     "Meta considerada",
@@ -1076,7 +1091,8 @@ def exibir_atribuicao_execucao():
 
     total_linhas = len(dados)
     dados, ambiguos = filtrar_atribuicao(
-        dados, df, regionais_sel, meses_sel, bases_sel, cidades_sel, processos_sel
+        dados, df_geografia, regionais_sel, dados["mes"].dropna().unique(),
+        bases_sel, cidades_sel, processos_sel
     )
     if ambiguos:
         st.warning("Há localidades associadas a mais de uma regional. Inclua regional_id na exportação para filtrar essas localidades com precisão.")
@@ -1088,7 +1104,26 @@ def exibir_atribuicao_execucao():
         )
         return
 
-    anos = sorted(dados["ano"].dropna().astype(int).unique().tolist())
+    anos_hist = sorted(dados["ano"].dropna().astype(int).unique(), reverse=True)
+    if not anos_hist:
+        st.info("Não há anos válidos na base de atribuição.")
+        return
+
+    col_ano, col_mes = st.columns(2)
+    ano_hist_sel = col_ano.selectbox(
+        "Ano da atribuição/execução", options=anos_hist, index=0, key="atr_exec_ano"
+    )
+    dados = dados[dados["ano"] == ano_hist_sel].copy()
+    meses_hist = sorted(dados["mes"].dropna().astype(int).unique())
+    meses_hist_sel = col_mes.multiselect(
+        "Mês da atribuição/execução", options=meses_hist, default=meses_hist,
+        format_func=lambda x: MESES.get(int(x), str(x)), key="atr_exec_meses"
+    )
+    dados = dados[dados["mes"].isin(meses_hist_sel)].copy()
+    if dados.empty:
+        st.info("Não há dados para o período selecionado.")
+        return
+
     tipos_os = sorted(dados["tipo_os"].dropna().unique().tolist())
     ordem_atribuicao = [
         "MESMO DIA", "D-1", "D-2", "D-3 OU MAIS", "INCONSISTENTE", "SEM ATRIBUIÇÃO"
@@ -1097,21 +1132,17 @@ def exibir_atribuicao_execucao():
         tipo for tipo in ordem_atribuicao if tipo in dados["tipo_atribuicao"].unique()
     ]
 
-    col1, col2, col3 = st.columns(3)
-    anos_sel = col1.multiselect(
-        "Ano da atribuição/execução", anos, default=anos[-1:], key="atr_exec_anos"
-    )
-    tipos_os_sel = col2.multiselect(
+    col1, col2 = st.columns(2)
+    tipos_os_sel = col1.multiselect(
         "Tipo OS", tipos_os, default=tipos_os, key="atr_exec_tipo_os"
     )
-    tipos_atribuicao_sel = col3.multiselect(
+    tipos_atribuicao_sel = col2.multiselect(
         "Tipo de atribuição", tipos_atribuicao, default=tipos_atribuicao,
         key="atr_exec_tipo_atribuicao"
     )
 
     dados = dados[
-        dados["ano"].isin(anos_sel)
-        & dados["tipo_os"].isin(tipos_os_sel)
+        dados["tipo_os"].isin(tipos_os_sel)
         & dados["tipo_atribuicao"].isin(tipos_atribuicao_sel)
     ].copy()
 
@@ -1136,11 +1167,15 @@ def exibir_atribuicao_execucao():
         return f"{qtd / total_validos:.1%}" if total_validos else "—"
 
     k1, k2, k3, k4 = st.columns(4)
-    k1.metric("Tempo médio de balde", f"{espera_media / 60:.2f} h" if total_validos else "—")
-    k2.metric("Balde <1h", pct(abaixo_1h))
+    k1.metric("Tempo médio de espera", f"{espera_media / 60:.2f} h" if total_validos else "—")
+    k2.metric("Espera <1h", pct(abaixo_1h))
     k3.metric("Atribuídas em dias anteriores", pct(anteriores))
-    k4.metric("Balde >8h", pct(acima_8h))
-    
+    k4.metric("Espera >8h", pct(acima_8h))
+    st.caption(
+        f"Indicadores de espera: {total_validos:,.0f} OS com intervalo válido; "
+        f"{total_historico - total_validos:,.0f} sem atribuição ou inconsistentes."
+        .replace(",", ".")
+    )
 
     st.subheader("Distribuição horária de atribuições e execuções")
     if distribuicao.empty:
@@ -1195,9 +1230,12 @@ def exibir_atribuicao_execucao():
             point=True, strokeWidth=3
         )
         st.altair_chart((barras + linha).properties(height=420), use_container_width=True)
-        
+        st.caption(
+            "Totais dos meses e anos selecionados, por hora real de cada evento. "
+            "Atribuições consideram as OS presentes na base de execução, não toda a demanda recebida."
+        )
 
-    st.subheader("Histograma de tempo - atribuição x execução")
+    st.subheader("Histograma de tempo entre atribuição e execução")
     if not total_validos:
         st.info("Não há tempos de espera válidos para a seleção.")
         return
@@ -1227,7 +1265,7 @@ def exibir_atribuicao_execucao():
         ),
         order=alt.Order("ordem_tipo:Q", sort="ascending"),
         tooltip=[
-            alt.Tooltip("faixa_espera:N", title="Tempo de balde"),
+            alt.Tooltip("faixa_espera:N", title="Tempo de espera"),
             alt.Tooltip("tipo_atribuicao:N", title="Tipo de atribuição"),
             alt.Tooltip("qtd:Q", title="Quantidade", format=",.0f"),
             alt.Tooltip("percentual:Q", title="% das OS válidas", format=".1%")
