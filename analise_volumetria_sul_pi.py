@@ -189,7 +189,7 @@ with st.sidebar:
 
     df_filtro_processo = df_filtro_cidade[
         (df_filtro_cidade["processo"].isin(processos_sel))
-        & (df_filtro_cidade["ano"] == ano_sel)
+  
         & (df_filtro_cidade["mes"].isin(meses_sel))
     ]
 
