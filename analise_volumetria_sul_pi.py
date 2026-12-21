@@ -68,10 +68,6 @@ def carregar_dados():
     if "tipo" not in df.columns:
         df["tipo"] = "BASE VOLUMETRIA"
 
-    if "ano" not in df.columns:
-        raise ValueError("A planilha de volumetria precisa da coluna ANO para separar os períodos.")
-    df["ano"] = pd.to_numeric(df["ano"], errors="coerce").astype("Int64")
-
     df["mes"] = df["mes"].astype(int)
     df["mes_label"] = df["mes"].map(MESES)
     df["regional_nome"] = df["regional_id"].map(REGIONAIS).fillna(df["regional"].astype(str))
@@ -139,14 +135,6 @@ df_geografia = df.copy()
 with st.sidebar:
     st.header("Filtros")
 
-    anos_disponiveis = sorted(df["ano"].dropna().astype(int).unique(), reverse=True)
-    if not anos_disponiveis:
-        st.error("Não há anos válidos na planilha de volumetria.")
-        st.stop()
-
-    ano_sel = st.selectbox("Ano", options=anos_disponiveis, index=0, key="ano_global")
-    df = df[df["ano"] == ano_sel].copy()
-
     regionais_sel = st.multiselect(
         "Regional",
         options=sorted(df_geografia["regional_id"].dropna().unique()),
@@ -197,7 +185,6 @@ with st.sidebar:
 
     df_filtro_processo = df_filtro_cidade[
         (df_filtro_cidade["processo"].isin(processos_sel))
-        & (df_filtro_cidade["ano"] == ano_sel)
         & (df_filtro_cidade["mes"].isin(meses_sel))
     ]
 
