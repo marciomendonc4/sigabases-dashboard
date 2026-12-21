@@ -1,10 +1,16 @@
 import streamlit as st
 import pandas as pd
 import altair as alt
+from pathlib import Path
 
 st.set_page_config(page_title="Análise de Volumetria", layout="wide")
 
-ARQUIVO = "ANALISE_VOLUMETRIA.xlsx"
+ARQUIVO = "ANALISE_VOLUMETRIA_SUL_PI.xlsx"
+if not Path(ARQUIVO).is_file():
+    if Path("ANALISE_VOLUMETRIA_SUL_PI(1).xlsx").is_file():
+        ARQUIVO = "ANALISE_VOLUMETRIA_SUL_PI(1).xlsx"
+    elif Path("ANALISE_VOLUMETRIA.xlsx").is_file():
+        ARQUIVO = "ANALISE_VOLUMETRIA.xlsx"
 
 ARQUIVO_HISTOGRAMA = "HISTOGRAMA_VOLUMETRIA.xlsx"
 
@@ -50,6 +56,9 @@ def carregar_dados():
         .str.strip()
         .str.replace(" ", "_", regex=False)
     )
+
+    if "tipo" not in df.columns:
+        df["tipo"] = "BASE VOLUMETRIA"
 
     df["mes"] = df["mes"].astype(int)
     df["mes_label"] = df["mes"].map(MESES)
@@ -1006,6 +1015,55 @@ if False:
         }
     )
 
+def normalizar_filtro(valores):
+    return (
+        pd.Series(valores, dtype="string")
+        .str.normalize("NFKD")
+        .str.replace(r"[\u0300-\u036f]", "", regex=True)
+        .str.replace(r"\s+", " ", regex=True)
+        .str.strip()
+        .str.upper()
+    )
+
+
+def filtrar_atribuicao(dados, df, regionais_sel, meses_sel, bases_sel, cidades_sel, processos_sel):
+    dados = dados.copy()
+    mapa = df[["regional_id", "base", "cidade"]].drop_duplicates().copy()
+    for col in ["base", "cidade"]:
+        dados[col + "_chave"] = normalizar_filtro(dados[col])
+        mapa[col + "_chave"] = normalizar_filtro(mapa[col])
+
+    bases_cidade = mapa[["cidade_chave", "base_chave"]].dropna().drop_duplicates()
+    bases_unicas = bases_cidade[
+        ~bases_cidade["cidade_chave"].duplicated(keep=False)
+    ].set_index("cidade_chave")["base_chave"]
+    dados["base_chave"] = (
+        dados["cidade_chave"].map(bases_unicas).fillna(dados["base_chave"])
+    )
+
+    dados = dados[
+        dados["mes"].isin(meses_sel)
+        & dados["base_chave"].isin(normalizar_filtro(bases_sel))
+        & dados["cidade_chave"].isin(normalizar_filtro(cidades_sel))
+        & normalizar_filtro(dados["processo"]).isin(normalizar_filtro(processos_sel))
+    ].copy()
+
+    ambiguos = False
+    if "regional_id" in dados.columns:
+        dados = dados[dados["regional_id"].isin(regionais_sel)].copy()
+    else:
+        chaves = ["base_chave", "cidade_chave"]
+        locais = mapa.loc[mapa["regional_id"].isin(regionais_sel), chaves].drop_duplicates()
+        dados = dados.merge(locais, on=chaves, how="inner", validate="many_to_one")
+        if set(regionais_sel) != set(df["regional_id"].dropna().unique()):
+            conflitos = mapa.groupby(chaves)["regional_id"].nunique()
+            ambiguos = not dados.merge(
+                conflitos[conflitos > 1].reset_index()[chaves], on=chaves
+            ).empty
+
+    return dados, ambiguos
+
+
 def exibir_atribuicao_execucao():
     st.divider()
     st.subheader("Análise de atribuição e execução")
@@ -1016,29 +1074,18 @@ def exibir_atribuicao_execucao():
         st.warning(f"Não foi possível carregar a análise de atribuição: {erro}")
         return
 
-    dados = dados[
-        dados["mes"].isin(meses_sel)
-        & dados["base"].isin(bases_sel)
-        & dados["cidade"].isin(cidades_sel)
-        & dados["processo"].isin(processos_sel)
-    ].copy()
-
-    if "regional_id" in dados.columns:
-        dados = dados[dados["regional_id"].isin(regionais_sel)].copy()
-    else:
-        mapa = df[["regional_id", "base", "cidade"]].drop_duplicates()
-        locais = mapa.loc[
-            mapa["regional_id"].isin(regionais_sel), ["base", "cidade"]
-        ].drop_duplicates()
-        dados = dados.merge(locais, on=["base", "cidade"], how="inner")
-        conflitos = mapa.groupby(["base", "cidade"])["regional_id"].nunique()
-        ambiguos = conflitos[conflitos > 1].reset_index()[["base", "cidade"]]
-        if set(regionais_sel) != set(df["regional_id"].dropna().unique()):
-            if not dados.merge(ambiguos, on=["base", "cidade"]).empty:
-                st.warning("Há localidades associadas a mais de uma regional. Inclua regional_id na exportação para filtrar essas localidades com precisão.")
+    total_linhas = len(dados)
+    dados, ambiguos = filtrar_atribuicao(
+        dados, df, regionais_sel, meses_sel, bases_sel, cidades_sel, processos_sel
+    )
+    if ambiguos:
+        st.warning("Há localidades associadas a mais de uma regional. Inclua regional_id na exportação para filtrar essas localidades com precisão.")
 
     if dados.empty:
-        st.info("Não há dados de atribuição e execução para os filtros selecionados.")
+        st.info(
+            f"Nenhuma das {total_linhas:,} linhas de atribuição corresponde aos filtros atuais. "
+            "Verifique se a planilha de volumetria corresponde às mesmas regionais da exportação de atribuição."
+        )
         return
 
     anos = sorted(dados["ano"].dropna().astype(int).unique().tolist())
