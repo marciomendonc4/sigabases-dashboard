@@ -801,10 +801,14 @@ df_ups_base["dias_uteis"] = df_ups_base["mes"].map(DIAS_UTEIS_MES)
 
 qtd_meses_periodo = max(df_ups_base["mes"].nunique(), 1)
 
+ano_ref = df["ano"].max()
+mes_ref = df.loc[df["ano"] == ano_ref, "mes"].max()
+
 df_equipes_atual = (
     df[
         (df["tipo"] == "BASE VOLUMETRIA")
-        & (df["mes"] == mes_equipes_sel)
+        & (df["ano"] == ano_ref)
+        & (df["mes"] == mes_ref)
         & (df["regional_id"].isin(regionais_sel))
         & (df["base"].isin(bases_sel))
         & (df["cidade"].isin(cidades_sel))
