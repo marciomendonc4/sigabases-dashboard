@@ -1140,11 +1140,13 @@ def exibir_atribuicao_execucao():
     k2.metric("Espera <1h", pct(abaixo_1h))
     k3.metric("Atribuídas em dias anteriores", pct(anteriores))
     k4.metric("Espera >8h", pct(acima_8h))
+    """
     st.caption(
         f"Indicadores de espera: {total_validos:,.0f} OS com intervalo válido; "
         f"{total_historico - total_validos:,.0f} sem atribuição ou inconsistentes."
         .replace(",", ".")
     )
+    """
 
     st.subheader("Distribuição horária de atribuições e execuções")
     if distribuicao.empty:
