@@ -939,11 +939,11 @@ st.dataframe(
     column_config={
         "regional_nome": "Regional",
         "cidade": "Cidade",
-        "qtd_equipe_atual": st.column_config.NumberColumn("Equipes atuais", format="%.1f"),
+        "qtd_equipe_atual": st.column_config.NumberColumn("Turnos totais", format="%.1f"),
         "dias_uteis_medio": st.column_config.NumberColumn("Dias úteis médios", format="%.1f"),
-        "ups_equipe_dia": st.column_config.NumberColumn("UPS/equipe/dia", format="%.1f"),
-        "equipes_sustentadas": st.column_config.NumberColumn("Equipes sustentadas", format="%.1f"),
-        "saldo_equipes": st.column_config.NumberColumn("Saldo equipes", format="%.1f"),
+        "ups_equipe_dia": st.column_config.NumberColumn("UPS/turno/dia", format="%.1f"),
+        "equipes_sustentadas": st.column_config.NumberColumn("Turnos sustentados", format="%.1f"),
+        "saldo_equipes": st.column_config.NumberColumn("Saldo turnos", format="%.1f"),
         "pct_meta": st.column_config.NumberColumn("% da meta", format="%.2f%%"),
         "nota_ups": "Nota UPS",
         "situacao_ups": "Situação UPS"
@@ -962,7 +962,7 @@ st.dataframe(
     ]
 )
 
-st.subheader("Saldo de equipes por regional")
+st.subheader("Saldo de turnos por regional")
 
 df_ups_regional = (
     df_ups_cidade
@@ -982,9 +982,9 @@ st.dataframe(
     hide_index=True,
     column_config={
         "regional_nome": "Regional",
-        "equipes_atuais": st.column_config.NumberColumn("Equipes atuais", format="%.1f"),
-        "equipes_sustentadas": st.column_config.NumberColumn("Equipes sustentadas", format="%.1f"),
-        "saldo_equipes": st.column_config.NumberColumn("Saldo de equipes", format="%.1f")
+        "equipes_atuais": st.column_config.NumberColumn("Turnos totais", format="%.1f"),
+        "equipes_sustentadas": st.column_config.NumberColumn("Turnos sustentados", format="%.1f"),
+        "saldo_equipes": st.column_config.NumberColumn("Saldo de turnos", format="%.1f")
     }
 )
 
