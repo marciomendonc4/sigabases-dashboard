@@ -135,15 +135,15 @@ def exibir_atribuicao_execucao():
         return f"{qtd / total_validos:.1%}" if total_validos else "—"
 
     k1, k2, k3, k4 = st.columns(4)
-    k1.metric("Tempo médio de espera", f"{espera_media / 60:.2f} h" if total_validos else "—")
+    k1.metric("Tempo médio de balde", f"{espera_media / 60:.2f} h" if total_validos else "—")
     k2.metric("Espera <1h", pct(abaixo_1h))
     k3.metric("Atribuídas em dias anteriores", pct(anteriores))
     k4.metric("Espera >8h", pct(acima_8h))
-    st.caption(
-        f"Indicadores de espera: {total_validos:,.0f} OS com intervalo válido; "
-        f"{total_historico - total_validos:,.0f} sem atribuição ou inconsistentes."
-        .replace(",", ".")
-    )
+    #st.caption(
+    #    f"Indicadores de espera: {total_validos:,.0f} OS com intervalo válido; "
+    #    f"{total_historico - total_validos:,.0f} sem atribuição ou inconsistentes."
+    #    .replace(",", ".")
+    #)
 
     st.subheader("Distribuição horária de atribuições e execuções")
     if distribuicao.empty:
@@ -158,7 +158,8 @@ def exibir_atribuicao_execucao():
         )
         df_horas["hora_label"] = df_horas["hora"].map(lambda hora: f"{hora:02d}h")
         formato = st.radio(
-            "Exibição da distribuição", ["Quantidade", "Percentual"],
+            "Alternar",
+            ["Quantidade", "Percentual"],
             horizontal=True, key="atr_exec_formato"
         )
         col_atr = "atribuicoes"
@@ -198,14 +199,14 @@ def exibir_atribuicao_execucao():
             point=True, strokeWidth=3
         )
         st.altair_chart((barras + linha).properties(height=420), use_container_width=True)
-        st.caption(
-            "Totais dos meses e anos selecionados, por hora real de cada evento. "
-            "Atribuições consideram as OS presentes na base de execução, não toda a demanda recebida."
-        )
+        #st.caption(
+        #    "Totais dos meses e anos selecionados, por hora real de cada evento. "
+        #    "Atribuições consideram as OS presentes na base de execução, não toda a demanda recebida."
+        #)
 
     st.subheader("Histograma de tempo entre atribuição e execução")
     if not total_validos:
-        st.info("Não há tempos de espera válidos para a seleção.")
+        st.info("Não há tempos de balde válidos para a seleção.")
         return
 
     ordem_faixas = ["<1h", "1-2h", "2-3h", "3-4h", "4-5h", "5-6h", "6-7h", "7-8h", ">8h"]
@@ -222,7 +223,7 @@ def exibir_atribuicao_execucao():
     )
 
     barras_hist = alt.Chart(df_hist_resumo).mark_bar().encode(
-        x=alt.X("faixa_espera:N", sort=ordem_faixas, scale=alt.Scale(domain=ordem_faixas), title="Tempo de espera"),
+        x=alt.X("faixa_espera:N", sort=ordem_faixas, scale=alt.Scale(domain=ordem_faixas), title="Tempo de balde"),
         y=alt.Y("qtd:Q", title="Quantidade de OS", stack="zero"),
         color=alt.Color(
             "tipo_atribuicao:N", title="Tipo de atribuição",
@@ -233,7 +234,7 @@ def exibir_atribuicao_execucao():
         ),
         order=alt.Order("ordem_tipo:Q", sort="ascending"),
         tooltip=[
-            alt.Tooltip("faixa_espera:N", title="Tempo de espera"),
+            alt.Tooltip("faixa_espera:N", title="Tempo de balde"),
             alt.Tooltip("tipo_atribuicao:N", title="Tipo de atribuição"),
             alt.Tooltip("qtd:Q", title="Quantidade", format=",.0f"),
             alt.Tooltip("percentual:Q", title="% das OS válidas", format=".1%")
