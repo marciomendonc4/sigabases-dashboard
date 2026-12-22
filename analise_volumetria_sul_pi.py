@@ -132,10 +132,19 @@ for col in colunas_numericas:
 st.title("Análise de Volumetria")
 st.caption("Comparativo entre volumetria contratual esperada e demanda recebida para execução.")
 
-df_geografia = df.copy()
-
 with st.sidebar:
     st.header("Filtros")
+
+    anos_disponiveis = sorted(df["ano"].dropna().unique())
+
+    anos_sel = st.multiselect(
+        "Ano",
+        options=anos_disponiveis,
+        default=anos_disponiveis
+    )
+
+    df = df[df["ano"].isin(anos_sel)].copy()
+    df_geografia = df.copy()
 
     
 
