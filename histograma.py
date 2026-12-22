@@ -136,7 +136,7 @@ def exibir_atribuicao_execucao():
 
     k1, k2, k3, k4 = st.columns(4)
     k1.metric("Tempo médio de balde", f"{espera_media / 60:.2f} h" if total_validos else "—")
-    k2.metric("Espera <1h", pct(abaixo_1h))
+    k2.metric("Tempo de balde <1h", pct(abaixo_1h))
     k3.metric("Atribuídas em dias anteriores", pct(anteriores))
     k4.metric("Espera >8h", pct(acima_8h))
     #st.caption(
