@@ -51,8 +51,9 @@ def carregar_dados():
         .str.replace(" ", "_", regex=False)
     )
 
+    df["ano"] = df["ano"].astype(int)
     df["mes"] = df["mes"].astype(int)
-    df["mes_label"] = df["mes"].map(MESES)
+    df["mes_label"] = df["mes"].map(MESES) + "/" + df["ano"].astype(str)
     df["regional_nome"] = df["regional_id"].map(REGIONAIS).fillna(df["regional"].astype(str))
 
     df["periodo_climatico"] = df["mes"].apply(
@@ -92,7 +93,7 @@ def carregar_histograma():
         .str.replace(" ", "_", regex=False)
     )
 
-    for col in ["mes", "regional_id", "atribuicoes"]:
+    for col in ["ano", "mes", "regional_id", "atribuicoes"]:
         if col in df.columns:
             df[col] = pd.to_numeric(df[col], errors="coerce").fillna(0)
 
@@ -126,11 +127,22 @@ for col in colunas_numericas:
             errors="coerce"
         ).fillna(0)
 
-st.title("Análise de Volumetria")
-st.caption("Comparativo entre volumetria contratual esperada e demanda recebida para execução.")
-
 with st.sidebar:
     st.header("Filtros")
+
+    anos_disponiveis = sorted(df["ano"].unique())
+
+    anos_sel = st.multiselect(
+        "Ano",
+        options=anos_disponiveis,
+        default=anos_disponiveis
+    )
+
+    if not anos_sel:
+        st.info("Selecione pelo menos um ano.")
+        st.stop()
+
+    df = df[df["ano"].isin(anos_sel)].copy()
 
     regionais_sel = st.multiselect(
         "Regional",
@@ -205,6 +217,13 @@ with st.sidebar:
         value=False
     )
 
+def titulo_cidade(titulo):
+    return f"{titulo} — {cidades_sel[0]}" if len(cidades_sel) == 1 else titulo
+
+
+st.title(titulo_cidade("Análise de Volumetria"))
+st.caption("Comparativo entre volumetria contratual esperada e demanda recebida para execução.")
+
 df_filtrado = df[
     (df["regional_id"].isin(regionais_sel)) &
     (df["mes"].isin(meses_sel)) &
@@ -231,7 +250,8 @@ df_hist_filtrado = df_hist[
     (df_hist["processo"].isin(processos_sel))
 ].copy()
 
-
+if "ano" in df_hist_filtrado.columns:
+    df_hist_filtrado = df_hist_filtrado[df_hist_filtrado["ano"].isin(anos_sel)].copy()
 
 df_filtrado["demanda_selecionada"] = 0
 df_filtrado["ups_selecionada"] = 0
@@ -248,7 +268,7 @@ if "GERE" in fontes_demanda:
     df_filtrado["demanda_selecionada"] += df_filtrado["demanda_recebida_gere"]
     df_filtrado["ups_selecionada"] += df_filtrado["ups_gere"]
 
-df_extra_mes = pd.DataFrame(columns=["mes", "demanda_extra"])
+df_extra_mes = pd.DataFrame(columns=["ano", "mes", "demanda_extra"])
 
 if incluir_nao_lidos:
     df_nao_lidos = df[
@@ -273,24 +293,24 @@ if incluir_nao_lidos:
 
     df_extra_mes = (
         df_nao_lidos
-        .groupby("mes", as_index=False)
+        .groupby(["ano", "mes"], as_index=False)
         .agg(demanda_extra=("demanda_extra", "sum"))
     )
 
 
 df_mes = (
     df_filtrado
-    .groupby(["mes", "mes_label", "periodo_climatico"], as_index=False)
+    .groupby(["ano", "mes", "mes_label", "periodo_climatico"], as_index=False)
     .agg(
         vol_mensal=("vol_mensal", "sum"),
         demanda_mensal=("demanda_selecionada", "sum"),
     )
-    .sort_values("mes")
+    .sort_values(["ano", "mes"])
 )
 
 df_mes = df_mes.merge(
     df_extra_mes,
-    on="mes",
+    on=["ano", "mes"],
     how="left"
 )
 
@@ -319,12 +339,12 @@ df_filtrado["valor_demanda"] = (
 
 df_fin_mes = (
     df_filtrado
-    .groupby(["mes", "mes_label", "periodo_climatico"], as_index=False)
+    .groupby(["ano", "mes", "mes_label", "periodo_climatico"], as_index=False)
     .agg(
         financeiro_esperado=("valor_vol_mensal", "sum"),
         financeiro_recebido=("valor_demanda", "sum")
     )
-    .sort_values("mes")
+    .sort_values(["ano", "mes"])
 )
 
 df_fin_mes["financeiro_esperado_acum"] = df_fin_mes["financeiro_esperado"].cumsum()
@@ -337,7 +357,7 @@ fin_recebido_total = df_fin_mes["financeiro_recebido"].sum()
 aderencia_fin = fin_recebido_total / fin_esperado_total if fin_esperado_total else 0
 gap_fin = fin_recebido_total - fin_esperado_total
 
-st.subheader("Análise financeira")
+st.subheader(titulo_cidade("Análise financeira"))
 
 colf1, colf2, colf3, colf4 = st.columns(4)
 
@@ -352,7 +372,7 @@ demanda_total = df_mes["demanda_mensal"].sum()
 aderencia = demanda_total / vol_total if vol_total else 0
 gap = demanda_total - vol_total
 
-st.subheader("Análise volumetria")
+st.subheader(titulo_cidade("Análise volumetria"))
 
 col1, col2, col3, col4 = st.columns(4)
 
@@ -363,10 +383,10 @@ col4.metric("Gap", f"{gap:,.0f}".replace(",", "."))
 
 st.divider()
 
-st.subheader("Demanda acumulada vs Volumetria acumulada")
+st.subheader(titulo_cidade("Demanda acumulada vs Volumetria acumulada"))
 
 df_acum_plot = df_mes.melt(
-    id_vars=["mes", "mes_label"],
+    id_vars=["ano", "mes", "mes_label"],
     value_vars=["vol_acumulada", "demanda_acumulada", "limite_80", "limite_120"],
     var_name="indicador",
     value_name="valor"
@@ -392,7 +412,7 @@ linha_principal = (
     )
     .mark_line(point=True, strokeWidth=3)
     .encode(
-        x=alt.X("mes_label:N", sort=list(MESES.values()), title="Mês"),
+        x=alt.X("mes_label:N", sort=df_mes["mes_label"].tolist(), title="Mês/Ano"),
         y=alt.Y("valor:Q", title="Quantidade"),
         color=alt.Color("indicador:N", title="Indicador"),
         tooltip=[
@@ -414,7 +434,7 @@ linha_limites = (
     )
     .mark_line(point=False, strokeDash=[6,4])
     .encode(
-        x=alt.X("mes_label:N", sort=list(MESES.values())),
+        x=alt.X("mes_label:N", sort=df_mes["mes_label"].tolist()),
         y="valor:Q",
         color="indicador:N"
     )
@@ -427,9 +447,9 @@ graf_acum = (
 
 st.altair_chart(graf_acum, use_container_width=True)
 
-st.subheader("Demanda mensal vs Volumetria mensal")
+st.subheader(titulo_cidade("Demanda mensal vs Volumetria mensal"))
 df_mensal_plot = df_mes.melt(
-    id_vars=["mes", "mes_label", "periodo_climatico"],
+    id_vars=["ano", "mes", "mes_label", "periodo_climatico"],
     value_vars=["vol_mensal", "demanda_mensal"],
     var_name="indicador",
     value_name="valor"
@@ -477,7 +497,7 @@ graf_mensal = (
     alt.Chart(df_mensal_plot)
     .mark_bar()
     .encode(
-        x=alt.X("mes_label:N", sort=list(MESES.values()), title="Mês"),
+        x=alt.X("mes_label:N", sort=df_mes["mes_label"].tolist(), title="Mês/Ano"),
         y=alt.Y("valor:Q", title="Quantidade"),
         color=alt.Color(
             "cor:N",
@@ -502,10 +522,10 @@ st.altair_chart(graf_mensal, use_container_width=True)
 
 
 
-st.subheader("Financeiro acumulado esperado vs recebido")
+st.subheader(titulo_cidade("Financeiro acumulado esperado vs recebido"))
 
 df_fin_acum_plot = df_fin_mes.melt(
-    id_vars=["mes", "mes_label"],
+    id_vars=["ano", "mes", "mes_label"],
     value_vars=[
         "financeiro_esperado_acum",
         "financeiro_recebido_acum",
@@ -534,7 +554,7 @@ linha_fin_principal = (
     )
     .mark_line(point=True, strokeWidth=3)
     .encode(
-        x=alt.X("mes_label:N", sort=list(MESES.values()), title="Mês"),
+        x=alt.X("mes_label:N", sort=df_mes["mes_label"].tolist(), title="Mês/Ano"),
         y=alt.Y("valor:Q", title="R$"),
         color=alt.Color("indicador:N", title="Indicador"),
         tooltip=[
@@ -556,7 +576,7 @@ linha_fin_limites = (
     )
     .mark_line(point=False, strokeDash=[6, 4])
     .encode(
-        x=alt.X("mes_label:N", sort=list(MESES.values())),
+        x=alt.X("mes_label:N", sort=df_mes["mes_label"].tolist()),
         y="valor:Q",
         color="indicador:N"
     )
@@ -569,10 +589,10 @@ graf_fin_acum = (
 st.altair_chart(graf_fin_acum, use_container_width=True)
 
 
-st.subheader("Financeiro mensal esperado vs recebido")
+st.subheader(titulo_cidade("Financeiro mensal esperado vs recebido"))
 
 df_fin_mensal_plot = df_fin_mes.melt(
-    id_vars=["mes", "mes_label", "periodo_climatico"],
+    id_vars=["ano", "mes", "mes_label", "periodo_climatico"],
     value_vars=["financeiro_esperado", "financeiro_recebido"],
     var_name="indicador",
     value_name="valor"
@@ -587,7 +607,7 @@ graf_fin_mensal = (
     alt.Chart(df_fin_mensal_plot)
     .mark_bar()
     .encode(
-        x=alt.X("mes_label:N", sort=list(MESES.values()), title="Mês"),
+        x=alt.X("mes_label:N", sort=df_mes["mes_label"].tolist(), title="Mês/Ano"),
         y=alt.Y("valor:Q", title="R$"),
         color=alt.Color("indicador:N", title="Indicador"),
         xOffset="indicador:N",
@@ -606,7 +626,7 @@ st.altair_chart(graf_fin_mensal, use_container_width=True)
 
 
 
-st.subheader("Resumo por período")
+st.subheader(titulo_cidade("Resumo por período"))
 
 df_periodo = (
     df_filtrado
@@ -625,7 +645,7 @@ st.dataframe(
     hide_index=True
 )
 
-st.subheader("Diagnóstico por cidade")
+st.subheader(titulo_cidade("Diagnóstico por cidade"))
 
 situacoes_sel = st.multiselect(
     "Situação",
@@ -758,7 +778,7 @@ st.dataframe(
 
 
 
-st.subheader("Análise de UPS por cidade")
+st.subheader(titulo_cidade("Análise de UPS por cidade"))
 
 with st.sidebar:
     st.divider()
@@ -792,10 +812,22 @@ df_ups_base = df_filtrado[
 
 df_ups_base["dias_uteis"] = df_ups_base["mes"].map(DIAS_UTEIS_MES)
 
-qtd_meses_periodo = max(df_ups_base["mes"].nunique(), 1)
+qtd_meses_periodo = max(df_ups_base[["ano", "mes"]].drop_duplicates().shape[0], 1)
+
+df_referencia = df_filtrado[df_filtrado["mes"] == 4]
+
+if df_referencia.empty:
+    df_referencia = df_filtrado
+
+if not df_referencia.empty:
+    ano_ref = df_referencia["ano"].max()
+    mes_ref = df_referencia.loc[df_referencia["ano"] == ano_ref, "mes"].max()
+    df_referencia = df_referencia[
+        (df_referencia["ano"] == ano_ref) & (df_referencia["mes"] == mes_ref)
+    ]
 
 df_equipes_atual = (
-    df_filtrado[df_filtrado["mes"] == 4]
+    df_referencia
     .groupby(["regional_nome", "cidade"], as_index=False)
     .agg(qtd_equipe_atual=("qtd_equipe", "mean"))
 )
@@ -931,7 +963,7 @@ st.dataframe(
     ]
 )
 
-st.subheader("Saldo de equipes por regional")
+st.subheader(titulo_cidade("Saldo de equipes por regional"))
 
 df_ups_regional = (
     df_ups_cidade
@@ -959,7 +991,7 @@ st.dataframe(
 
 if False: 
 
-    st.subheader("tmd por cidade")
+    st.subheader(titulo_cidade("tmd por cidade"))
 
     df_tmd_cidade = (
         df_filtrado
@@ -1003,7 +1035,10 @@ if False:
         }
     )
 
-st.subheader("Histograma de atribuições")
+st.subheader(titulo_cidade("Histograma de atribuições"))
+
+if "ano" not in df_hist.columns:
+    st.info("A base do histograma não possui a coluna ANO; o filtro de ano não se aplica a esta seção.")
 
 st.caption(
     "Tempo restante entre a atribuição da atividade e o fim do turno."
@@ -1076,7 +1111,7 @@ bars = (
     .mark_bar()
     .encode(
         x=alt.X("faixa_tempo_restante:N", sort=ordem_faixas, title="Tempo restante"),
-        y=alt.Y("atribuicoes:Q", title="Atribuições", scale=alt.Scale(domainMax=df_hist_resumo["atribuicoes"].max() * 1.15)),
+        y=alt.Y("atribuicoes:Q", title="Atribuições", scale=alt.Scale(domainMax=max(1, df_hist_resumo["atribuicoes"].max() * 1.15))),
         tooltip=[
             "faixa_tempo_restante",
             alt.Tooltip("atribuicoes:Q", format=",.0f")
